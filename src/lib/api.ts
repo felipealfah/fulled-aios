@@ -46,4 +46,6 @@ export const pesquisasApi = {
     api.post(`/pesquisas/${id}/reject`).then(r => r.data),
   updateKeyword: (pesquisaId: string, kwId: number, data: Partial<Keyword>) =>
     api.patch(`/pesquisas/${pesquisaId}/keywords/${kwId}`, data).then(r => r.data),
+  deleteKeyword: (pesquisaId: string, kwId: number) =>
+    api.delete(`/pesquisas/${pesquisaId}/keywords/${kwId}`).then(r => r.data),
 }

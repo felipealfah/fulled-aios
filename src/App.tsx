@@ -1,146 +1,486 @@
-import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { pesquisasApi, type Pesquisa } from './lib/api'
+import { useState, useEffect, useCallback } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { pesquisasApi, type Pesquisa, type Keyword } from './lib/api'
 
-const statusLabel: Record<string, { label: string; className: string }> = {
-  pending_review: { label: 'Aguardando revisão', className: 'bg-yellow-100 text-yellow-800' },
-  approved: { label: 'Aprovada', className: 'bg-green-100 text-green-800' },
-  rejected: { label: 'Rejeitada', className: 'bg-red-100 text-red-800' },
-}
+// ─── Status config ────────────────────────────────────────────────
+const STATUS_CFG = {
+  pending_review: { label: 'Aguardando revisão', cls: 'bg-amber-500/10 text-amber-400 border border-amber-500/25' },
+  approved:       { label: 'Aprovada',           cls: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/25' },
+  rejected:       { label: 'Rejeitada',          cls: 'bg-red-500/10 text-red-400 border border-red-500/25' },
+} as const
 
-function PesquisaCard({ pesquisa, onClick }: { pesquisa: Pesquisa; onClick: () => void }) {
-  const s = statusLabel[pesquisa.status] ?? { label: pesquisa.status, className: 'bg-gray-100 text-gray-800' }
+// ─── Icons ────────────────────────────────────────────────────────
+function TrashIcon() {
   return (
-    <div
-      onClick={onClick}
-      className="bg-white border border-gray-200 rounded-xl p-5 cursor-pointer hover:shadow-md transition-shadow"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h3 className="font-semibold text-gray-900">{pesquisa.projeto_nome}</h3>
-          <p className="text-sm text-gray-500 mt-0.5">{pesquisa.nicho} · {pesquisa.cidade}</p>
-        </div>
-        <span className={`text-xs font-medium px-2.5 py-1 rounded-full whitespace-nowrap ${s.className}`}>
-          {s.label}
-        </span>
-      </div>
-      <div className="flex items-center gap-4 mt-4 text-sm text-gray-500">
-        {pesquisa.total_keywords != null && (
-          <span>{pesquisa.total_keywords} keywords</span>
-        )}
-        <span>{new Date(pesquisa.created_at).toLocaleDateString('pt-BR')}</span>
-      </div>
-    </div>
+    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+    </svg>
   )
 }
 
-export default function App() {
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+function CheckIcon() {
+  return (
+    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+    </svg>
+  )
+}
 
-  const { data: pesquisas, isLoading, error } = useQuery({
+function Spinner({ size = 'sm' }: { size?: 'sm' | 'md' }) {
+  const cls = size === 'sm' ? 'w-3.5 h-3.5' : 'w-5 h-5'
+  return (
+    <span className={`inline-block ${cls} border border-current border-t-transparent rounded-full animate-spin opacity-60`} />
+  )
+}
+
+// ─── PesquisaList ─────────────────────────────────────────────────
+function PesquisaList({ onSelect }: { onSelect: (id: string) => void }) {
+  const { data, isLoading, error } = useQuery({
     queryKey: ['pesquisas'],
     queryFn: pesquisasApi.list,
   })
 
-  if (selectedId) {
-    return (
-      <PesquisaView
-        pesquisaId={selectedId}
-        onBack={() => setSelectedId(null)}
-      />
-    )
-  }
-
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-200 px-6 py-4">
-        <h1 className="text-xl font-bold text-gray-900">FullED — Staging Review</h1>
-        <p className="text-sm text-gray-500">Revisão de keywords antes de promover para BQ bronze</p>
+    <div className="min-h-screen bg-gray-950 text-gray-100">
+      <header className="border-b border-gray-800 px-6 py-5">
+        <div className="max-w-3xl mx-auto flex items-center gap-3">
+          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+          <div>
+            <h1 className="font-mono font-bold tracking-tight text-gray-100">KW Planner — Gate 1</h1>
+            <p className="text-xs text-gray-600 mt-0.5">Revisão de keywords antes de promover para BQ bronze</p>
+          </div>
+        </div>
       </header>
 
-      <main className="max-w-4xl mx-auto px-6 py-8">
-        {isLoading && <p className="text-gray-500">Carregando pesquisas...</p>}
-        {error && <p className="text-red-500">Erro ao carregar pesquisas.</p>}
-        {pesquisas?.length === 0 && (
-          <p className="text-gray-500">Nenhuma pesquisa no staging ainda.</p>
+      <main className="max-w-3xl mx-auto px-6 py-8">
+        {isLoading && (
+          <div className="flex items-center gap-2 text-gray-600 text-sm font-mono">
+            <Spinner /> Carregando pesquisas...
+          </div>
         )}
-        <div className="grid gap-4">
-          {pesquisas?.map(p => (
-            <PesquisaCard key={p.id} pesquisa={p} onClick={() => setSelectedId(p.id)} />
-          ))}
+        {error && <p className="text-red-400 text-sm font-mono">Erro ao carregar pesquisas.</p>}
+        {data?.length === 0 && (
+          <p className="text-gray-700 text-sm font-mono">Nenhuma pesquisa no staging ainda.</p>
+        )}
+        <div className="grid gap-2">
+          {data?.map(p => {
+            const s = STATUS_CFG[p.status] ?? STATUS_CFG.pending_review
+            return (
+              <button
+                key={p.id}
+                onClick={() => onSelect(p.id)}
+                className="w-full text-left bg-gray-900 border border-gray-800 rounded-lg px-5 py-4 hover:border-gray-700 hover:bg-gray-800/60 transition-all duration-150 group"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="font-mono font-semibold text-gray-100 group-hover:text-white">
+                      {p.projeto_nome}
+                    </span>
+                    <span className="text-gray-600 text-sm ml-2">{p.nicho} · {p.cidade}</span>
+                  </div>
+                  <span className={`text-xs font-mono px-2 py-0.5 rounded-full whitespace-nowrap ${s.cls}`}>
+                    {s.label}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 mt-2 text-xs font-mono text-gray-700">
+                  {p.total_keywords != null && <span>{p.total_keywords} keywords</span>}
+                  <span>{new Date(p.created_at).toLocaleDateString('pt-BR')}</span>
+                </div>
+              </button>
+            )
+          })}
         </div>
       </main>
     </div>
   )
 }
 
-function PesquisaView({ pesquisaId, onBack }: { pesquisaId: string; onBack: () => void }) {
+// ─── KeywordRow ───────────────────────────────────────────────────
+interface RowProps {
+  kw: Keyword
+  pesquisaId: string
+  selected: boolean
+  deleting: boolean
+  onSelect: (id: number, checked: boolean) => void
+  onUpdate: (id: number, patch: Partial<Keyword>) => void
+  onDelete: (id: number) => void
+}
+
+function KeywordRow({ kw, selected, deleting, onSelect, onUpdate, onDelete }: RowProps) {
+  const [kwText, setKwText] = useState(kw.keyword)
+  const [noteText, setNoteText] = useState(kw.board_note ?? '')
+  const isGo = kw.go_nogo === 'GO'
+
+  // Sync if parent reverts
+  useEffect(() => { setKwText(kw.keyword) }, [kw.keyword])
+  useEffect(() => { setNoteText(kw.board_note ?? '') }, [kw.board_note])
+
+  const scoreColor =
+    (kw.score ?? 0) >= 70 ? 'text-emerald-400' :
+    (kw.score ?? 0) >= 40 ? 'text-amber-400' : 'text-red-400'
+
+  return (
+    <tr
+      className={`border-b border-gray-800/40 transition-all duration-200 ${
+        deleting ? 'opacity-0 scale-y-0 h-0' : 'opacity-100'
+      } ${selected ? 'bg-emerald-950/20' : 'hover:bg-gray-800/20'}`}
+    >
+      {/* Checkbox */}
+      <td className="pl-4 pr-2 py-2 w-8">
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={e => onSelect(kw.id, e.target.checked)}
+          className="w-3.5 h-3.5 accent-emerald-500 cursor-pointer"
+        />
+      </td>
+
+      {/* Keyword */}
+      <td className="px-3 py-2">
+        <input
+          value={kwText}
+          onChange={e => setKwText(e.target.value)}
+          onBlur={() => { if (kwText.trim() && kwText !== kw.keyword) onUpdate(kw.id, { keyword: kwText.trim() }) }}
+          className="w-full min-w-[180px] bg-transparent font-mono text-sm text-gray-200 focus:outline-none border-b border-transparent focus:border-gray-600 transition-colors placeholder-gray-700"
+        />
+      </td>
+
+      {/* Volume */}
+      <td className="px-3 py-2 text-right w-24">
+        <span className="font-mono text-xs text-gray-500">
+          {kw.avg_monthly_searches?.toLocaleString('pt-BR') ?? '—'}
+        </span>
+      </td>
+
+      {/* CPC */}
+      <td className="px-3 py-2 text-right w-24">
+        <span className="font-mono text-xs text-gray-500">
+          {kw.cpc_high_brl != null ? `R$ ${kw.cpc_high_brl.toFixed(2)}` : '—'}
+        </span>
+      </td>
+
+      {/* Score */}
+      <td className="px-3 py-2 text-right w-16">
+        <span className={`font-mono text-xs font-semibold ${scoreColor}`}>
+          {kw.score != null ? Math.round(kw.score) : '—'}
+        </span>
+      </td>
+
+      {/* GO / NO-GO toggle */}
+      <td className="px-3 py-2 w-20 text-center">
+        <button
+          onClick={() => onUpdate(kw.id, { go_nogo: isGo ? 'NO-GO' : 'GO' })}
+          className={`text-xs font-mono font-bold px-2.5 py-0.5 rounded border transition-all duration-150 ${
+            isGo
+              ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20'
+              : 'bg-red-500/10 text-red-400 border-red-500/30 hover:bg-red-500/20'
+          }`}
+        >
+          {kw.go_nogo ?? '—'}
+        </button>
+      </td>
+
+      {/* Nota */}
+      <td className="px-3 py-2">
+        <input
+          value={noteText}
+          placeholder="nota..."
+          onChange={e => setNoteText(e.target.value)}
+          onBlur={() => { if (noteText !== (kw.board_note ?? '')) onUpdate(kw.id, { board_note: noteText || null as any }) }}
+          className="w-full min-w-[120px] bg-transparent font-mono text-xs text-gray-500 placeholder-gray-700 focus:outline-none border-b border-transparent focus:border-gray-700 transition-colors"
+        />
+      </td>
+
+      {/* Delete */}
+      <td className="pl-2 pr-4 py-2 w-8 text-center">
+        <button
+          onClick={() => onDelete(kw.id)}
+          className="text-gray-700 hover:text-red-500 transition-colors"
+        >
+          <TrashIcon />
+        </button>
+      </td>
+    </tr>
+  )
+}
+
+// ─── PesquisaReview ───────────────────────────────────────────────
+function PesquisaReview({ pesquisaId, onBack }: { pesquisaId: string; onBack: () => void }) {
+  const queryClient = useQueryClient()
+
+  const [keywords, setKeywords] = useState<Keyword[]>([])
+  const [selected, setSelected] = useState<Set<number>>(new Set())
+  const [deletingIds, setDeletingIds] = useState<Set<number>>(new Set())
+  const [approving, setApproving] = useState(false)
+  const [approved, setApproved] = useState(false)
+  const [rejecting, setRejecting] = useState(false)
+  const [showRejectConfirm, setShowRejectConfirm] = useState(false)
+
   const { data, isLoading, error } = useQuery({
     queryKey: ['pesquisa', pesquisaId],
     queryFn: () => pesquisasApi.get(pesquisaId),
   })
 
-  if (isLoading) return <div className="p-8 text-gray-500">Carregando...</div>
-  if (error || !data) return <div className="p-8 text-red-500">Erro ao carregar pesquisa.</div>
+  useEffect(() => {
+    if (data) setKeywords(data.keywords)
+  }, [data])
 
-  const { pesquisa, keywords, total, go_count } = data
+  const goCount   = keywords.filter(k => k.go_nogo === 'GO').length
+  const noGoCount = keywords.filter(k => k.go_nogo === 'NO-GO').length
+
+  // ── handlers ──
+  const handleSelect = useCallback((id: number, checked: boolean) => {
+    setSelected(prev => {
+      const next = new Set(prev)
+      checked ? next.add(id) : next.delete(id)
+      return next
+    })
+  }, [])
+
+  const handleSelectAllGo = useCallback(() => {
+    setSelected(new Set(keywords.filter(k => k.go_nogo === 'GO').map(k => k.id)))
+  }, [keywords])
+
+  const handleUpdate = useCallback(async (id: number, patch: Partial<Keyword>) => {
+    setKeywords(prev => prev.map(k => k.id === id ? { ...k, ...patch } : k))
+    try {
+      await pesquisasApi.updateKeyword(pesquisaId, id, patch)
+    } catch {
+      // revert
+      const original = data?.keywords.find(k => k.id === id)
+      if (original) setKeywords(prev => prev.map(k => k.id === id ? { ...k, ...original } : k))
+    }
+  }, [pesquisaId, data])
+
+  const handleDelete = useCallback(async (id: number) => {
+    setDeletingIds(prev => new Set([...prev, id]))
+    setSelected(prev => { const next = new Set(prev); next.delete(id); return next })
+    setTimeout(() => {
+      setKeywords(prev => prev.filter(k => k.id !== id))
+      setDeletingIds(prev => { const next = new Set(prev); next.delete(id); return next })
+    }, 200)
+    try {
+      await pesquisasApi.deleteKeyword(pesquisaId, id)
+    } catch {
+      const original = data?.keywords.find(k => k.id === id)
+      if (original) setKeywords(prev => [...prev, original].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)))
+    }
+  }, [pesquisaId, data])
+
+  const handleApprove = async () => {
+    if (selected.size === 0) return
+    setApproving(true)
+    const texts = keywords.filter(k => selected.has(k.id)).map(k => k.keyword)
+    try {
+      await pesquisasApi.approve(pesquisaId, texts)
+      setApproved(true)
+      queryClient.invalidateQueries({ queryKey: ['pesquisas'] })
+      setTimeout(onBack, 1800)
+    } catch {
+      setApproving(false)
+    }
+  }
+
+  const handleReject = async () => {
+    setRejecting(true)
+    try {
+      await pesquisasApi.reject(pesquisaId)
+      queryClient.invalidateQueries({ queryKey: ['pesquisas'] })
+      onBack()
+    } catch {
+      setRejecting(false)
+      setShowRejectConfirm(false)
+    }
+  }
+
+  // ── states ──
+  if (isLoading) return (
+    <div className="min-h-screen bg-gray-950 flex items-center justify-center">
+      <div className="flex items-center gap-2.5 text-gray-600 text-sm font-mono">
+        <Spinner size="md" /> Carregando...
+      </div>
+    </div>
+  )
+
+  if (error || !data) return (
+    <div className="min-h-screen bg-gray-950 flex items-center justify-center">
+      <p className="text-red-400 text-sm font-mono">Erro ao carregar pesquisa.</p>
+    </div>
+  )
+
+  if (approved) return (
+    <div className="min-h-screen bg-gray-950 flex items-center justify-center">
+      <div className="text-center space-y-3">
+        <div className="w-12 h-12 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mx-auto text-emerald-400">
+          <CheckIcon />
+        </div>
+        <p className="font-mono font-semibold text-emerald-400">Keywords aprovadas</p>
+        <p className="text-gray-600 text-sm font-mono">Promovendo para BQ bronze...</p>
+      </div>
+    </div>
+  )
+
+  const { pesquisa } = data
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-200 px-6 py-4 flex items-center gap-4">
-        <button onClick={onBack} className="text-gray-500 hover:text-gray-900 text-sm">← Voltar</button>
-        <div>
-          <h1 className="text-xl font-bold text-gray-900">{pesquisa.projeto_nome}</h1>
-          <p className="text-sm text-gray-500">{pesquisa.nicho} · {pesquisa.cidade}</p>
+    <div className="min-h-screen bg-gray-950 text-gray-100 pb-24">
+
+      {/* Header */}
+      <header className="sticky top-0 z-10 bg-gray-950/95 backdrop-blur border-b border-gray-800 px-6 py-3.5">
+        <div className="max-w-6xl mx-auto flex items-center gap-4">
+          <button
+            onClick={onBack}
+            className="font-mono text-sm text-gray-600 hover:text-gray-300 transition-colors"
+          >
+            ← voltar
+          </button>
+          <div className="h-4 w-px bg-gray-800" />
+          <div className="min-w-0">
+            <span className="font-mono font-bold text-gray-100">{pesquisa.projeto_nome}</span>
+            <span className="text-gray-600 text-xs ml-2">{pesquisa.nicho} · {pesquisa.cidade}</span>
+          </div>
+          <div className="ml-auto flex items-center gap-4 text-xs font-mono shrink-0">
+            <span className="text-gray-600">{keywords.length} kw</span>
+            <span className="text-emerald-400">{goCount} GO</span>
+            <span className="text-red-400">{noGoCount} NO-GO</span>
+          </div>
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-6 py-8">
-        <div className="flex items-center gap-6 mb-6 text-sm text-gray-600">
-          <span><strong>{total}</strong> keywords</span>
-          <span><strong className="text-green-600">{go_count}</strong> GO</span>
-          <span><strong className="text-red-500">{total - go_count}</strong> NO-GO</span>
-        </div>
+      {/* Toolbar */}
+      <div className="max-w-6xl mx-auto px-6 py-2.5 flex items-center gap-4 border-b border-gray-800/40">
+        <button
+          onClick={handleSelectAllGo}
+          className="text-xs font-mono text-gray-600 hover:text-emerald-400 transition-colors"
+        >
+          selecionar todos GO
+        </button>
+        <span className="text-gray-800 text-xs">·</span>
+        <button
+          onClick={() => setSelected(new Set())}
+          className="text-xs font-mono text-gray-700 hover:text-gray-400 transition-colors"
+        >
+          limpar seleção
+        </button>
+      </div>
 
-        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-          <table className="w-full text-sm">
-            <thead className="bg-gray-50 border-b border-gray-200">
-              <tr>
-                <th className="text-left px-4 py-3 font-medium text-gray-600">Keyword</th>
-                <th className="text-right px-4 py-3 font-medium text-gray-600">Vol/mês</th>
-                <th className="text-right px-4 py-3 font-medium text-gray-600">CPC (R$)</th>
-                <th className="text-right px-4 py-3 font-medium text-gray-600">Score</th>
-                <th className="text-center px-4 py-3 font-medium text-gray-600">GO/NO-GO</th>
+      {/* Table */}
+      <div className="max-w-6xl mx-auto px-6 py-4">
+        <div className="rounded-lg border border-gray-800 overflow-x-auto">
+          <table className="w-full">
+            <thead>
+              <tr className="border-b border-gray-800 bg-gray-900/80">
+                <th className="pl-4 pr-2 py-3 w-8" />
+                <th className="px-3 py-3 text-left text-xs font-mono font-medium text-gray-600 uppercase tracking-wider">Keyword</th>
+                <th className="px-3 py-3 text-right text-xs font-mono font-medium text-gray-600 uppercase tracking-wider w-24">Vol/mês</th>
+                <th className="px-3 py-3 text-right text-xs font-mono font-medium text-gray-600 uppercase tracking-wider w-24">CPC</th>
+                <th className="px-3 py-3 text-right text-xs font-mono font-medium text-gray-600 uppercase tracking-wider w-16">Score</th>
+                <th className="px-3 py-3 text-center text-xs font-mono font-medium text-gray-600 uppercase tracking-wider w-20">Status</th>
+                <th className="px-3 py-3 text-left text-xs font-mono font-medium text-gray-600 uppercase tracking-wider">Nota</th>
+                <th className="pl-2 pr-4 py-3 w-8" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody>
               {keywords.map(kw => (
-                <tr key={kw.id} className="hover:bg-gray-50">
-                  <td className="px-4 py-3 text-gray-900">{kw.keyword}</td>
-                  <td className="px-4 py-3 text-right text-gray-600">
-                    {kw.avg_monthly_searches?.toLocaleString('pt-BR') ?? '—'}
-                  </td>
-                  <td className="px-4 py-3 text-right text-gray-600">
-                    {kw.cpc_high_brl != null ? `R$ ${kw.cpc_high_brl.toFixed(2)}` : '—'}
-                  </td>
-                  <td className="px-4 py-3 text-right font-medium">
-                    {kw.score != null ? kw.score.toFixed(0) : '—'}
-                  </td>
-                  <td className="px-4 py-3 text-center">
-                    <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
-                      kw.go_nogo === 'GO'
-                        ? 'bg-green-100 text-green-700'
-                        : 'bg-red-100 text-red-600'
-                    }`}>
-                      {kw.go_nogo ?? '—'}
-                    </span>
+                <KeywordRow
+                  key={kw.id}
+                  kw={kw}
+                  pesquisaId={pesquisaId}
+                  selected={selected.has(kw.id)}
+                  deleting={deletingIds.has(kw.id)}
+                  onSelect={handleSelect}
+                  onUpdate={handleUpdate}
+                  onDelete={handleDelete}
+                />
+              ))}
+              {keywords.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="px-4 py-8 text-center text-sm font-mono text-gray-700">
+                    Nenhuma keyword no staging.
                   </td>
                 </tr>
-              ))}
+              )}
             </tbody>
           </table>
         </div>
-      </main>
+      </div>
+
+      {/* Sticky action bar */}
+      <div className="fixed bottom-0 left-0 right-0 z-20 border-t border-gray-800 bg-gray-950/90 backdrop-blur px-6 py-3.5">
+        <div className="max-w-6xl mx-auto flex items-center justify-between">
+          <span className="text-sm font-mono text-gray-600">
+            {selected.size > 0
+              ? <><span className="text-gray-200 font-semibold">{selected.size}</span> selecionadas</>
+              : 'Nenhuma keyword selecionada'}
+          </span>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setShowRejectConfirm(true)}
+              className="px-4 py-2 text-sm font-mono border border-red-500/30 text-red-400/80 rounded-lg hover:border-red-500/60 hover:text-red-400 transition-all"
+            >
+              Rejeitar Pesquisa
+            </button>
+            <button
+              onClick={handleApprove}
+              disabled={selected.size === 0 || approving}
+              className="flex items-center gap-2 px-4 py-2 text-sm font-mono bg-emerald-600 text-white rounded-lg hover:bg-emerald-500 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
+            >
+              {approving ? <><Spinner /> Aprovando...</> : `Aprovar ${selected.size > 0 ? `(${selected.size})` : ''} →`}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Reject confirm modal */}
+      {showRejectConfirm && (
+        <div
+          className="fixed inset-0 z-30 bg-black/70 backdrop-blur-sm flex items-center justify-center"
+          onClick={() => setShowRejectConfirm(false)}
+        >
+          <div
+            className="bg-gray-900 border border-gray-800 rounded-xl p-6 max-w-sm w-full mx-4"
+            onClick={e => e.stopPropagation()}
+          >
+            <h3 className="font-mono font-semibold text-gray-100 mb-1">Rejeitar pesquisa?</h3>
+            <p className="text-sm text-gray-500 mb-6 font-mono">
+              Todas as keywords serão removidas do staging. Não é possível desfazer.
+            </p>
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={() => setShowRejectConfirm(false)}
+                className="px-4 py-2 text-sm font-mono text-gray-500 hover:text-gray-200 transition-colors"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={handleReject}
+                disabled={rejecting}
+                className="flex items-center gap-2 px-4 py-2 text-sm font-mono bg-red-600 text-white rounded-lg hover:bg-red-500 disabled:opacity-40 transition-all"
+              >
+                {rejecting ? <><Spinner /> Rejeitando...</> : 'Sim, rejeitar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
+}
+
+// ─── App ──────────────────────────────────────────────────────────
+type View = { type: 'list' } | { type: 'review'; pesquisaId: string }
+
+export default function App() {
+  const [view, setView] = useState<View>({ type: 'list' })
+
+  if (view.type === 'review') {
+    return (
+      <PesquisaReview
+        pesquisaId={view.pesquisaId}
+        onBack={() => setView({ type: 'list' })}
+      />
+    )
+  }
+
+  return <PesquisaList onSelect={id => setView({ type: 'review', pesquisaId: id })} />
 }
