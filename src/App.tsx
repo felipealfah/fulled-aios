@@ -241,6 +241,10 @@ function PesquisaReview({ pesquisaId, onBack }: { pesquisaId: string; onBack: ()
     setSelected(new Set(keywords.filter(k => k.go_nogo === 'GO').map(k => k.id)))
   }, [keywords])
 
+  const handleSelectAllNoGo = useCallback(() => {
+    setSelected(new Set(keywords.filter(k => k.go_nogo === 'NO-GO').map(k => k.id)))
+  }, [keywords])
+
   const handleUpdate = useCallback(async (id: number, patch: Partial<Keyword>) => {
     setKeywords(prev => prev.map(k => k.id === id ? { ...k, ...patch } : k))
     try {
@@ -266,6 +270,32 @@ function PesquisaReview({ pesquisaId, onBack }: { pesquisaId: string; onBack: ()
       if (original) setKeywords(prev => [...prev, original].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)))
     }
   }, [pesquisaId, data])
+
+  const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false)
+
+  useEffect(() => { setBulkDeleteConfirm(false) }, [selected])
+
+  const handleBulkDelete = useCallback(async () => {
+    if (!bulkDeleteConfirm) { setBulkDeleteConfirm(true); return }
+    const ids = Array.from(selected)
+    setBulkDeleteConfirm(false)
+    // optimistic: fade out all at once
+    setDeletingIds(new Set(ids))
+    setSelected(new Set())
+    setTimeout(() => {
+      setKeywords(prev => prev.filter(k => !ids.includes(k.id)))
+      setDeletingIds(new Set())
+    }, 220)
+    const originals = ids.map(id => data?.keywords.find(k => k.id === id)).filter(Boolean) as typeof keywords
+    await Promise.allSettled(
+      ids.map(id =>
+        pesquisasApi.deleteKeyword(pesquisaId, id).catch(() => {
+          const original = originals.find(k => k.id === id)
+          if (original) setKeywords(prev => [...prev, original].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)))
+        })
+      )
+    )
+  }, [selected, bulkDeleteConfirm, pesquisaId, data])
 
   const handleApprove = async () => {
     if (selected.size === 0) return
@@ -357,6 +387,20 @@ function PesquisaReview({ pesquisaId, onBack }: { pesquisaId: string; onBack: ()
         </button>
         <span className="text-gray-800 text-xs">·</span>
         <button
+          onClick={handleSelectAllNoGo}
+          className="text-xs font-mono text-gray-600 hover:text-red-400 transition-colors"
+        >
+          selecionar todos NO-GO
+        </button>
+        <span className="text-gray-800 text-xs">·</span>
+        <button
+          onClick={() => { setSelected(new Set(keywords.map(k => k.id))) }}
+          className="text-xs font-mono text-gray-600 hover:text-gray-300 transition-colors"
+        >
+          selecionar todos
+        </button>
+        <span className="text-gray-800 text-xs">·</span>
+        <button
           onClick={() => setSelected(new Set())}
           className="text-xs font-mono text-gray-700 hover:text-gray-400 transition-colors"
         >
@@ -414,9 +458,22 @@ function PesquisaReview({ pesquisaId, onBack }: { pesquisaId: string; onBack: ()
               : 'Nenhuma keyword selecionada'}
           </span>
           <div className="flex items-center gap-3">
+            {selected.size > 0 && (
+              <button
+                onClick={handleBulkDelete}
+                className={`flex items-center gap-1.5 px-4 py-2 text-sm font-mono rounded-lg border transition-all ${
+                  bulkDeleteConfirm
+                    ? 'bg-red-600 border-red-600 text-white hover:bg-red-500'
+                    : 'border-red-500/30 text-red-400/80 hover:border-red-500/60 hover:text-red-400'
+                }`}
+              >
+                <TrashIcon />
+                {bulkDeleteConfirm ? `Confirmar apagar (${selected.size})` : `Apagar (${selected.size})`}
+              </button>
+            )}
             <button
               onClick={() => setShowRejectConfirm(true)}
-              className="px-4 py-2 text-sm font-mono border border-red-500/30 text-red-400/80 rounded-lg hover:border-red-500/60 hover:text-red-400 transition-all"
+              className="px-4 py-2 text-sm font-mono border border-gray-700 text-gray-500 rounded-lg hover:border-gray-600 hover:text-gray-400 transition-all"
             >
               Rejeitar Pesquisa
             </button>
