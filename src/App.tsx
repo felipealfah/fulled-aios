@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { pesquisasApi, type Pesquisa, type Keyword } from './lib/api'
 
@@ -7,6 +7,18 @@ const STATUS_CFG = {
   pending_review: { label: 'Aguardando revisão', cls: 'bg-amber-500/10 text-amber-400 border border-amber-500/25' },
   approved:       { label: 'Aprovada',           cls: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/25' },
   rejected:       { label: 'Rejeitada',          cls: 'bg-red-500/10 text-red-400 border border-red-500/25' },
+} as const
+
+type SortField = 'keyword' | 'avg_monthly_searches' | 'cpc_high_brl' | 'score' | 'go_nogo' | 'kw_type' | 'board_note'
+
+const KW_TYPE_CYCLE: Array<'principal' | 'silo' | 'geo' | 'descarta' | null> =
+  ['principal', 'silo', 'geo', 'descarta', null]
+
+const KW_TYPE_CFG = {
+  principal: { label: 'principal', cls: 'bg-blue-500/10 text-blue-400 border-blue-500/30 hover:bg-blue-500/20' },
+  silo:      { label: 'silo',      cls: 'bg-violet-500/10 text-violet-400 border-violet-500/30 hover:bg-violet-500/20' },
+  geo:       { label: 'geo',       cls: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/30 hover:bg-cyan-500/20' },
+  descarta:  { label: 'descarta',  cls: 'bg-red-500/10 text-red-400 border-red-500/30 hover:bg-red-500/20' },
 } as const
 
 // ─── Icons ────────────────────────────────────────────────────────
@@ -31,6 +43,11 @@ function Spinner({ size = 'sm' }: { size?: 'sm' | 'md' }) {
   return (
     <span className={`inline-block ${cls} border border-current border-t-transparent rounded-full animate-spin opacity-60`} />
   )
+}
+
+function SortIndicator({ field, sortField, sortDir }: { field: SortField; sortField: SortField | null; sortDir: 'asc' | 'desc' }) {
+  if (sortField !== field) return <span className="ml-1 opacity-20">↕</span>
+  return <span className="ml-1 text-emerald-400">{sortDir === 'desc' ? '▼' : '▲'}</span>
 }
 
 // ─── PesquisaList ─────────────────────────────────────────────────
@@ -100,18 +117,16 @@ interface RowProps {
   kw: Keyword
   pesquisaId: string
   selected: boolean
-  deleting: boolean
   onSelect: (id: number, checked: boolean) => void
   onUpdate: (id: number, patch: Partial<Keyword>) => void
   onDelete: (id: number) => void
 }
 
-function KeywordRow({ kw, selected, deleting, onSelect, onUpdate, onDelete }: RowProps) {
+function KeywordRow({ kw, selected, onSelect, onUpdate, onDelete }: RowProps) {
   const [kwText, setKwText] = useState(kw.keyword)
   const [noteText, setNoteText] = useState(kw.board_note ?? '')
   const isGo = kw.go_nogo === 'GO'
 
-  // Sync if parent reverts
   useEffect(() => { setKwText(kw.keyword) }, [kw.keyword])
   useEffect(() => { setNoteText(kw.board_note ?? '') }, [kw.board_note])
 
@@ -120,11 +135,7 @@ function KeywordRow({ kw, selected, deleting, onSelect, onUpdate, onDelete }: Ro
     (kw.score ?? 0) >= 40 ? 'text-amber-400' : 'text-red-400'
 
   return (
-    <tr
-      className={`border-b border-gray-800/40 transition-all duration-200 ${
-        deleting ? 'opacity-0 scale-y-0 h-0' : 'opacity-100'
-      } ${selected ? 'bg-emerald-950/20' : 'hover:bg-gray-800/20'}`}
-    >
+    <tr className={`border-b border-gray-800/40 ${selected ? 'bg-emerald-950/20' : 'hover:bg-gray-800/20'}`}>
       {/* Checkbox */}
       <td className="pl-4 pr-2 py-2 w-8">
         <input
@@ -155,7 +166,7 @@ function KeywordRow({ kw, selected, deleting, onSelect, onUpdate, onDelete }: Ro
       {/* CPC */}
       <td className="px-3 py-2 text-right w-24">
         <span className="font-mono text-xs text-gray-500">
-          {kw.cpc_high_brl != null ? `R$ ${kw.cpc_high_brl.toFixed(2)}` : '—'}
+          {kw.cpc_high_brl != null ? `R$ ${kw.cpc_high_brl.toFixed(2)}` : '—'}
         </span>
       </td>
 
@@ -177,6 +188,24 @@ function KeywordRow({ kw, selected, deleting, onSelect, onUpdate, onDelete }: Ro
           }`}
         >
           {kw.go_nogo ?? '—'}
+        </button>
+      </td>
+
+      {/* kw_type toggle */}
+      <td className="px-3 py-2 w-28 text-center">
+        <button
+          onClick={() => {
+            const idx = KW_TYPE_CYCLE.indexOf(kw.kw_type)
+            const next = KW_TYPE_CYCLE[(idx + 1) % KW_TYPE_CYCLE.length]
+            onUpdate(kw.id, { kw_type: next })
+          }}
+          className={`text-xs font-mono px-2.5 py-0.5 rounded border transition-all duration-150 ${
+            kw.kw_type
+              ? KW_TYPE_CFG[kw.kw_type].cls
+              : 'text-gray-700 border-gray-800 hover:text-gray-500 hover:border-gray-700'
+          }`}
+        >
+          {kw.kw_type ? KW_TYPE_CFG[kw.kw_type].label : '—'}
         </button>
       </td>
 
@@ -210,11 +239,14 @@ function PesquisaReview({ pesquisaId, onBack }: { pesquisaId: string; onBack: ()
 
   const [keywords, setKeywords] = useState<Keyword[]>([])
   const [selected, setSelected] = useState<Set<number>>(new Set())
-  const [deletingIds, setDeletingIds] = useState<Set<number>>(new Set())
+  const [sortField, setSortField] = useState<SortField | null>(null)
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
   const [approving, setApproving] = useState(false)
   const [approved, setApproved] = useState(false)
   const [rejecting, setRejecting] = useState(false)
   const [showRejectConfirm, setShowRejectConfirm] = useState(false)
+  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false)
+  const [showTypeWarning, setShowTypeWarning] = useState(false)
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['pesquisa', pesquisaId],
@@ -227,6 +259,35 @@ function PesquisaReview({ pesquisaId, onBack }: { pesquisaId: string; onBack: ()
 
   const goCount   = keywords.filter(k => k.go_nogo === 'GO').length
   const noGoCount = keywords.filter(k => k.go_nogo === 'NO-GO').length
+
+  const handleSort = useCallback((field: SortField) => {
+    setSortField(prev => {
+      if (prev === field) {
+        setSortDir(d => d === 'desc' ? 'asc' : 'desc')
+        return field
+      }
+      setSortDir('desc')
+      return field
+    })
+  }, [])
+
+  const sortedKeywords = useMemo(() => {
+    if (!sortField) return keywords
+    return [...keywords].sort((a, b) => {
+      const av = a[sortField]
+      const bv = b[sortField]
+      if (av == null && bv == null) return 0
+      if (av == null) return 1
+      if (bv == null) return -1
+      let cmp: number
+      if (typeof av === 'string' && typeof bv === 'string') {
+        cmp = av.localeCompare(bv, 'pt-BR')
+      } else {
+        cmp = (av as number) - (bv as number)
+      }
+      return sortDir === 'desc' ? -cmp : cmp
+    })
+  }, [keywords, sortField, sortDir])
 
   // ── handlers ──
   const handleSelect = useCallback((id: number, checked: boolean) => {
@@ -250,19 +311,14 @@ function PesquisaReview({ pesquisaId, onBack }: { pesquisaId: string; onBack: ()
     try {
       await pesquisasApi.updateKeyword(pesquisaId, id, patch)
     } catch {
-      // revert
       const original = data?.keywords.find(k => k.id === id)
       if (original) setKeywords(prev => prev.map(k => k.id === id ? { ...k, ...original } : k))
     }
   }, [pesquisaId, data])
 
   const handleDelete = useCallback(async (id: number) => {
-    setDeletingIds(prev => new Set([...prev, id]))
     setSelected(prev => { const next = new Set(prev); next.delete(id); return next })
-    setTimeout(() => {
-      setKeywords(prev => prev.filter(k => k.id !== id))
-      setDeletingIds(prev => { const next = new Set(prev); next.delete(id); return next })
-    }, 200)
+    setKeywords(prev => prev.filter(k => k.id !== id))
     try {
       await pesquisasApi.deleteKeyword(pesquisaId, id)
     } catch {
@@ -271,21 +327,11 @@ function PesquisaReview({ pesquisaId, onBack }: { pesquisaId: string; onBack: ()
     }
   }, [pesquisaId, data])
 
-  const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false)
-
-  useEffect(() => { setBulkDeleteConfirm(false) }, [selected])
-
-  const handleBulkDelete = useCallback(async () => {
-    if (!bulkDeleteConfirm) { setBulkDeleteConfirm(true); return }
+  const executeBulkDelete = useCallback(async () => {
     const ids = Array.from(selected)
-    setBulkDeleteConfirm(false)
-    // optimistic: fade out all at once
-    setDeletingIds(new Set(ids))
+    setShowBulkDeleteConfirm(false)
     setSelected(new Set())
-    setTimeout(() => {
-      setKeywords(prev => prev.filter(k => !ids.includes(k.id)))
-      setDeletingIds(new Set())
-    }, 220)
+    setKeywords(prev => prev.filter(k => !ids.includes(k.id)))
     const originals = ids.map(id => data?.keywords.find(k => k.id === id)).filter(Boolean) as typeof keywords
     await Promise.allSettled(
       ids.map(id =>
@@ -295,10 +341,21 @@ function PesquisaReview({ pesquisaId, onBack }: { pesquisaId: string; onBack: ()
         })
       )
     )
-  }, [selected, bulkDeleteConfirm, pesquisaId, data])
+  }, [selected, pesquisaId, data])
 
   const handleApprove = async () => {
     if (selected.size === 0) return
+    const selectedKws = keywords.filter(k => selected.has(k.id))
+    const semTipo = selectedKws.filter(k => !k.kw_type).length
+    if (semTipo > 0) {
+      setShowTypeWarning(true)
+      return
+    }
+    await doApprove()
+  }
+
+  const doApprove = async () => {
+    setShowTypeWarning(false)
     setApproving(true)
     const texts = keywords.filter(k => selected.has(k.id)).map(k => k.keyword)
     try {
@@ -415,23 +472,51 @@ function PesquisaReview({ pesquisaId, onBack }: { pesquisaId: string; onBack: ()
             <thead>
               <tr className="border-b border-gray-800 bg-gray-900/80">
                 <th className="pl-4 pr-2 py-3 w-8" />
-                <th className="px-3 py-3 text-left text-xs font-mono font-medium text-gray-600 uppercase tracking-wider">Keyword</th>
-                <th className="px-3 py-3 text-right text-xs font-mono font-medium text-gray-600 uppercase tracking-wider w-24">Vol/mês</th>
-                <th className="px-3 py-3 text-right text-xs font-mono font-medium text-gray-600 uppercase tracking-wider w-24">CPC</th>
-                <th className="px-3 py-3 text-right text-xs font-mono font-medium text-gray-600 uppercase tracking-wider w-16">Score</th>
-                <th className="px-3 py-3 text-center text-xs font-mono font-medium text-gray-600 uppercase tracking-wider w-20">Status</th>
-                <th className="px-3 py-3 text-left text-xs font-mono font-medium text-gray-600 uppercase tracking-wider">Nota</th>
+                <th className="px-3 py-3 text-left w-auto">
+                  <button onClick={() => handleSort('keyword')} className="flex items-center text-xs font-mono font-medium uppercase tracking-wider text-gray-600 hover:text-gray-300 transition-colors">
+                    Keyword<SortIndicator field="keyword" sortField={sortField} sortDir={sortDir} />
+                  </button>
+                </th>
+                <th className="px-3 py-3 text-right w-24">
+                  <button onClick={() => handleSort('avg_monthly_searches')} className="flex items-center justify-end w-full text-xs font-mono font-medium uppercase tracking-wider text-gray-600 hover:text-gray-300 transition-colors">
+                    Vol/mês<SortIndicator field="avg_monthly_searches" sortField={sortField} sortDir={sortDir} />
+                  </button>
+                </th>
+                <th className="px-3 py-3 text-right w-24">
+                  <button onClick={() => handleSort('cpc_high_brl')} className="flex items-center justify-end w-full text-xs font-mono font-medium uppercase tracking-wider text-gray-600 hover:text-gray-300 transition-colors">
+                    CPC<SortIndicator field="cpc_high_brl" sortField={sortField} sortDir={sortDir} />
+                  </button>
+                </th>
+                <th className="px-3 py-3 text-right w-16">
+                  <button onClick={() => handleSort('score')} className="flex items-center justify-end w-full text-xs font-mono font-medium uppercase tracking-wider text-gray-600 hover:text-gray-300 transition-colors">
+                    Score<SortIndicator field="score" sortField={sortField} sortDir={sortDir} />
+                  </button>
+                </th>
+                <th className="px-3 py-3 text-center w-20">
+                  <button onClick={() => handleSort('go_nogo')} className="flex items-center justify-center w-full text-xs font-mono font-medium uppercase tracking-wider text-gray-600 hover:text-gray-300 transition-colors">
+                    Status<SortIndicator field="go_nogo" sortField={sortField} sortDir={sortDir} />
+                  </button>
+                </th>
+                <th className="px-3 py-3 text-center w-28">
+                  <button onClick={() => handleSort('kw_type')} className="flex items-center justify-center w-full text-xs font-mono font-medium uppercase tracking-wider text-gray-600 hover:text-gray-300 transition-colors">
+                    Tipo<SortIndicator field="kw_type" sortField={sortField} sortDir={sortDir} />
+                  </button>
+                </th>
+                <th className="px-3 py-3 text-left">
+                  <button onClick={() => handleSort('board_note')} className="flex items-center text-xs font-mono font-medium uppercase tracking-wider text-gray-600 hover:text-gray-300 transition-colors">
+                    Nota<SortIndicator field="board_note" sortField={sortField} sortDir={sortDir} />
+                  </button>
+                </th>
                 <th className="pl-2 pr-4 py-3 w-8" />
               </tr>
             </thead>
             <tbody>
-              {keywords.map(kw => (
+              {sortedKeywords.map(kw => (
                 <KeywordRow
                   key={kw.id}
                   kw={kw}
                   pesquisaId={pesquisaId}
                   selected={selected.has(kw.id)}
-                  deleting={deletingIds.has(kw.id)}
                   onSelect={handleSelect}
                   onUpdate={handleUpdate}
                   onDelete={handleDelete}
@@ -439,7 +524,7 @@ function PesquisaReview({ pesquisaId, onBack }: { pesquisaId: string; onBack: ()
               ))}
               {keywords.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-sm font-mono text-gray-700">
+                  <td colSpan={9} className="px-4 py-8 text-center text-sm font-mono text-gray-700">
                     Nenhuma keyword no staging.
                   </td>
                 </tr>
@@ -460,15 +545,11 @@ function PesquisaReview({ pesquisaId, onBack }: { pesquisaId: string; onBack: ()
           <div className="flex items-center gap-3">
             {selected.size > 0 && (
               <button
-                onClick={handleBulkDelete}
-                className={`flex items-center gap-1.5 px-4 py-2 text-sm font-mono rounded-lg border transition-all ${
-                  bulkDeleteConfirm
-                    ? 'bg-red-600 border-red-600 text-white hover:bg-red-500'
-                    : 'border-red-500/30 text-red-400/80 hover:border-red-500/60 hover:text-red-400'
-                }`}
+                onClick={() => setShowBulkDeleteConfirm(true)}
+                className="flex items-center gap-1.5 px-4 py-2 text-sm font-mono rounded-lg border border-red-500/30 text-red-400/80 hover:border-red-500/60 hover:text-red-400 transition-all"
               >
                 <TrashIcon />
-                {bulkDeleteConfirm ? `Confirmar apagar (${selected.size})` : `Apagar (${selected.size})`}
+                Apagar ({selected.size})
               </button>
             )}
             <button
@@ -487,6 +568,73 @@ function PesquisaReview({ pesquisaId, onBack }: { pesquisaId: string; onBack: ()
           </div>
         </div>
       </div>
+
+      {/* Bulk delete confirm modal */}
+      {showBulkDeleteConfirm && (
+        <div
+          className="fixed inset-0 z-30 bg-black/70 backdrop-blur-sm flex items-center justify-center"
+          onClick={() => setShowBulkDeleteConfirm(false)}
+        >
+          <div
+            className="bg-gray-900 border border-gray-800 rounded-xl p-6 max-w-sm w-full mx-4"
+            onClick={e => e.stopPropagation()}
+          >
+            <h3 className="font-mono font-semibold text-gray-100 mb-1">Apagar {selected.size} keyword{selected.size !== 1 ? 's' : ''}?</h3>
+            <p className="text-sm text-gray-500 mb-6 font-mono">
+              As keywords selecionadas serão removidas do staging. Não é possível desfazer.
+            </p>
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={() => setShowBulkDeleteConfirm(false)}
+                className="px-4 py-2 text-sm font-mono text-gray-500 hover:text-gray-200 transition-colors"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={executeBulkDelete}
+                className="flex items-center gap-2 px-4 py-2 text-sm font-mono bg-red-600 text-white rounded-lg hover:bg-red-500 transition-all"
+              >
+                Sim, apagar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* kw_type warning modal */}
+      {showTypeWarning && (
+        <div
+          className="fixed inset-0 z-30 bg-black/70 backdrop-blur-sm flex items-center justify-center"
+          onClick={() => setShowTypeWarning(false)}
+        >
+          <div
+            className="bg-gray-900 border border-amber-500/30 rounded-xl p-6 max-w-sm w-full mx-4"
+            onClick={e => e.stopPropagation()}
+          >
+            <h3 className="font-mono font-semibold text-amber-400 mb-1">Tipo não definido</h3>
+            <p className="text-sm text-gray-400 mb-2 font-mono">
+              {keywords.filter(k => selected.has(k.id) && !k.kw_type).length} keyword{keywords.filter(k => selected.has(k.id) && !k.kw_type).length !== 1 ? 's' : ''} selecionada{keywords.filter(k => selected.has(k.id) && !k.kw_type).length !== 1 ? 's' : ''} sem tipo classificado.
+            </p>
+            <p className="text-xs text-gray-600 mb-6 font-mono">
+              Defina o tipo (principal / silo / geo / descarta) antes de aprovar, ou prossiga mesmo assim.
+            </p>
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={() => setShowTypeWarning(false)}
+                className="px-4 py-2 text-sm font-mono text-gray-400 hover:text-gray-200 transition-colors"
+              >
+                Voltar e classificar
+              </button>
+              <button
+                onClick={doApprove}
+                className="flex items-center gap-2 px-4 py-2 text-sm font-mono bg-amber-600 text-white rounded-lg hover:bg-amber-500 transition-all"
+              >
+                Aprovar mesmo assim
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Reject confirm modal */}
       {showRejectConfirm && (

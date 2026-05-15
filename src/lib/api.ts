@@ -28,6 +28,7 @@ export interface Keyword {
   go_nogo: 'GO' | 'NO-GO' | null
   status: 'pending' | 'approved' | 'rejected'
   board_note: string | null
+  kw_type: 'principal' | 'silo' | 'geo' | 'descarta' | null
 }
 
 export interface PesquisaDetail {
