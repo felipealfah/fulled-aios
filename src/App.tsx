@@ -361,6 +361,7 @@ function PesquisaReview({ pesquisaId, onBack }: { pesquisaId: string; onBack: ()
     try {
       await pesquisasApi.approve(pesquisaId, texts)
       queryClient.invalidateQueries({ queryKey: ['pesquisas'] })
+      setApproving(false)
       setShowApprovedModal(true)
     } catch {
       setApproving(false)
@@ -567,7 +568,7 @@ function PesquisaReview({ pesquisaId, onBack }: { pesquisaId: string; onBack: ()
             <h3 className="font-mono font-semibold text-emerald-400 mb-1">Keywords aprovadas!</h3>
             <p className="text-sm text-gray-500 font-mono mb-6">Promovendo para BQ bronze via Kestra...</p>
             <button
-              onClick={onBack}
+              onClick={() => { setShowApprovedModal(false); onBack() }}
               className="w-full px-4 py-2.5 text-sm font-mono bg-emerald-600 text-white rounded-lg hover:bg-emerald-500 transition-all"
             >
               Voltar para lista de pesquisas
