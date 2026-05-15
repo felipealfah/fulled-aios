@@ -242,7 +242,7 @@ function PesquisaReview({ pesquisaId, onBack }: { pesquisaId: string; onBack: ()
   const [sortField, setSortField] = useState<SortField | null>(null)
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
   const [approving, setApproving] = useState(false)
-  const [approved, setApproved] = useState(false)
+  const [showApprovedModal, setShowApprovedModal] = useState(false)
   const [rejecting, setRejecting] = useState(false)
   const [showRejectConfirm, setShowRejectConfirm] = useState(false)
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false)
@@ -360,9 +360,8 @@ function PesquisaReview({ pesquisaId, onBack }: { pesquisaId: string; onBack: ()
     const texts = keywords.filter(k => selected.has(k.id)).map(k => k.keyword)
     try {
       await pesquisasApi.approve(pesquisaId, texts)
-      setApproved(true)
       queryClient.invalidateQueries({ queryKey: ['pesquisas'] })
-      setTimeout(onBack, 1800)
+      setShowApprovedModal(true)
     } catch {
       setApproving(false)
     }
@@ -392,18 +391,6 @@ function PesquisaReview({ pesquisaId, onBack }: { pesquisaId: string; onBack: ()
   if (error || !data) return (
     <div className="min-h-screen bg-gray-950 flex items-center justify-center">
       <p className="text-red-400 text-sm font-mono">Erro ao carregar pesquisa.</p>
-    </div>
-  )
-
-  if (approved) return (
-    <div className="min-h-screen bg-gray-950 flex items-center justify-center">
-      <div className="text-center space-y-3">
-        <div className="w-12 h-12 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mx-auto text-emerald-400">
-          <CheckIcon />
-        </div>
-        <p className="font-mono font-semibold text-emerald-400">Keywords aprovadas</p>
-        <p className="text-gray-600 text-sm font-mono">Promovendo para BQ bronze...</p>
-      </div>
     </div>
   )
 
@@ -570,6 +557,25 @@ function PesquisaReview({ pesquisaId, onBack }: { pesquisaId: string; onBack: ()
       </div>
 
       {/* Bulk delete confirm modal */}
+      {/* Approve success modal */}
+      {showApprovedModal && (
+        <div className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-center justify-center">
+          <div className="bg-gray-900 border border-emerald-500/30 rounded-xl p-8 max-w-sm w-full mx-4 text-center">
+            <div className="w-12 h-12 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mx-auto mb-4 text-emerald-400">
+              <CheckIcon />
+            </div>
+            <h3 className="font-mono font-semibold text-emerald-400 mb-1">Keywords aprovadas!</h3>
+            <p className="text-sm text-gray-500 font-mono mb-6">Promovendo para BQ bronze via Kestra...</p>
+            <button
+              onClick={onBack}
+              className="w-full px-4 py-2.5 text-sm font-mono bg-emerald-600 text-white rounded-lg hover:bg-emerald-500 transition-all"
+            >
+              Voltar para lista de pesquisas
+            </button>
+          </div>
+        </div>
+      )}
+
       {showBulkDeleteConfirm && (
         <div
           className="fixed inset-0 z-30 bg-black/70 backdrop-blur-sm flex items-center justify-center"
